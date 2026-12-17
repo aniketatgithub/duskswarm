@@ -375,12 +375,16 @@ async fn main() {
         }
         if sim.nova_flash > 0.0 {
             let (sx, sy) = to_screen(sim.player);
+            // Ring at the radius the sim actually damaged with
+            // (172-326px by level, 194 attuned, 85% for the chain
+            // pulse); it fades in place instead of expanding past
+            // the real reach.
             draw_circle_lines(
                 sx,
                 sy,
-                170.0 * (1.15 - sim.nova_flash * 0.4),
+                sim.nova_flash_radius,
                 3.0,
-                Color::from_rgba(251, 191, 36, 200),
+                Color::from_rgba(251, 191, 36, (200.0 * sim.nova_flash) as u8),
             );
         }
         for c in &sim.chests {

@@ -1,6 +1,6 @@
 # Duskswarm notes
 
-Repo: https://github.com/aniketatgithub/duskswarm (v0.10.0, Dec 17 2026)
+Repo: https://github.com/aniketatgithub/duskswarm (v0.11.0, Dec 17 2026)
 Local: ~/workspace/games/duskswarm. Rust toolchain: ~/workspace/.cargo-dusk/bin/cargo
 (RUSTUP_HOME=~/workspace/.rustup-dusk CARGO_HOME=~/workspace/.cargo-dusk, CARGO_BUILD_JOBS=2)
 
@@ -86,3 +86,13 @@ Ashling untouched (audit identical). First level: Scout 48.1->30.1
 seeds 7/42 full runs; seed 99 full runs regress on draft luck
 (QA.md). Rejected variants recorded in QA.md. 34 tests.
 Open: #1 audio, #3 TOML, #8 arc in GIF. Next: WASM/itch or audio.
+
+## v0.11.0 truthful weapon rendering (2026-12-17, closes #10 #8)
+Sim records nova_flash_radius in apply_nova (172 L1 / 326 L8 /
+194 attuned / 85% chain); client + GIF draw ring at that radius
+fading in place (was hardcoded 170/150px expanding). GIF renderer
+draws Grave Arc jagged fading segments (endpoint-hash offsets,
+0.18s life), demo loadout equips Grave Arc L3, demo.gif
+regenerated (arc in 58/150 frames, 4.96MB). Audit seed7 identical
+(died 583s L25 6545). 35 tests. Open: #1 audio, #3 TOML.
+Next: WASM/itch or audio (#1).

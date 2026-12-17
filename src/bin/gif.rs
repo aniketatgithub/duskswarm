@@ -1,6 +1,6 @@
 //! Headless demo renderer: drives the sim with a kiting bot and writes PPM
 //! frames. Convert to GIF with: python3 docs/make_gif.py
-use duskswarm::{EnemyKind, Input, Sim, Upgrade, Vec2, WeaponKind};
+use duskswarm::{EnemyKind, Event, Input, Sim, Upgrade, Vec2, WeaponKind};
 use std::io::Write;
 
 const W: usize = 640;
@@ -62,6 +62,13 @@ impl Canvas {
             self.circle(cx + a.cos() * r, cy + a.sin() * r, 2.0, color);
         }
     }
+    fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, color: [u8; 3]) {
+        let steps = ((x1 - x0).abs().max((y1 - y0).abs()) as usize).max(1);
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            self.circle(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, color);
+        }
+    }
     fn write_ppm(&self, path: &str) {
         let mut f = std::fs::File::create(path).unwrap();
         writeln!(f, "P6\n{W} {H}\n255").unwrap();
@@ -76,6 +83,10 @@ fn main() {
     let mut sim = Sim::new(99);
     sim.apply_upgrade(Upgrade::Weapon(WeaponKind::OrbitBlades));
     sim.apply_upgrade(Upgrade::Weapon(WeaponKind::NovaPulse));
+    // Grave Arc too, levelled so chains leap several foes on camera.
+    for _ in 0..3 {
+        sim.apply_upgrade(Upgrade::Weapon(WeaponKind::GraveArc));
+    }
     for _ in 0..4 {
         sim.apply_upgrade(Upgrade::Weapon(WeaponKind::EmberDarts));
     }
@@ -94,6 +105,8 @@ fn main() {
     sim.time = 240.0;
 
     let frames = 150;
+    // Grave Arc segments with a short life, like the client.
+    let mut arcs: Vec<(Vec2, Vec2, f32)> = Vec::new();
     for frame in 0..frames {
         // Kiting bot: run away from the local enemy centroid, with a swirl.
         let mut centroid = Vec2::ZERO;
@@ -121,7 +134,16 @@ fn main() {
                 sim.hp = sim.max_hp;
                 sim.game_over = false;
             }
+            for event in sim.events.drain(..) {
+                if let Event::Arc { from, to } = event {
+                    arcs.push((from, to, 0.18));
+                }
+            }
         }
+        for arc in &mut arcs {
+            arc.2 -= 2.0 / 60.0;
+        }
+        arcs.retain(|arc| arc.2 > 0.0);
 
         let mut canvas = Canvas::new([16, 14, 28]);
         // Ground speckle grid, world-anchored.
@@ -165,12 +187,7 @@ fn main() {
         }
         if sim.nova_flash > 0.0 {
             let (sx, sy) = to_screen(sim.player);
-            canvas.ring(
-                sx,
-                sy,
-                150.0 * 0.62 * (1.15 - sim.nova_flash * 0.4),
-                [251, 191, 36],
-            );
+            canvas.ring(sx, sy, sim.nova_flash_radius * 0.62, [251, 191, 36]);
         }
         for e in &sim.enemies {
             let (sx, sy) = to_screen(e.pos);
@@ -218,6 +235,33 @@ fn main() {
         for p in &sim.projectiles {
             let (sx, sy) = to_screen(p.pos);
             canvas.circle(sx, sy, 3.5, [253, 224, 71]);
+        }
+        // Grave Arc lightning: jagged segments fading over 0.18s,
+        // midpoint offsets hashed from the endpoints like the client
+        // so a segment does not jitter while it fades.
+        for (from, to, life) in &arcs {
+            let fade = (life / 0.18).clamp(0.0, 1.0);
+            let glow = [
+                (165.0 * fade) as u8,
+                (243.0 * fade) as u8,
+                (252.0 * fade) as u8,
+            ];
+            let mut prev = to_screen(*from);
+            for seg in 1..=4 {
+                let t = seg as f32 / 4.0;
+                let mut p = *from + (*to - *from) * t;
+                if seg < 4 {
+                    let h = ((from.x * 12.9898 + to.y * 78.233 + seg as f32 * 37.719).sin()
+                        * 43758.547)
+                        .fract();
+                    let perp = Vec2::new(-(to.y - from.y), to.x - from.x).norm();
+                    p = p + perp * (h - 0.5) * 34.0;
+                }
+                let cur = to_screen(p);
+                canvas.line(prev.0, prev.1, cur.0, cur.1, 2.2, glow);
+                canvas.line(prev.0, prev.1, cur.0, cur.1, 1.0, [255, 255, 255]);
+                prev = cur;
+            }
         }
         // Orbit blades
         let (blades, ring_radius) = sim.orbit_blades();
