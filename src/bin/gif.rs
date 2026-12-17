@@ -168,7 +168,7 @@ fn main() {
             canvas.ring(
                 sx,
                 sy,
-                150.0 * 0.62 * (1.15 - sim.nova_flash * 0.4),
+                sim.nova_flash_radius() * 0.62 * (1.15 - sim.nova_flash * 0.4),
                 [251, 191, 36],
             );
         }

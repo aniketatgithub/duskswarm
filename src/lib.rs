@@ -470,6 +470,7 @@ pub struct Sim {
     pub spawn_timer: f32,
     pub orbit_angle: f32,
     pub nova_flash: f32,
+    nova_flash_radius: f32,
     rng: Rng,
     next_id: u64,
     pub pending_levels: u32,
@@ -544,6 +545,7 @@ impl Sim {
             spawn_timer: 0.0,
             orbit_angle: 0.0,
             nova_flash: 0.0,
+            nova_flash_radius: 0.0,
             rng: Rng::new(seed),
             next_id: 1,
             pending_levels: 0,
@@ -784,6 +786,12 @@ impl Sim {
         }
     }
 
+    /// Radius of the most recent Nova Pulse wave, for the client and GIF
+    /// renderer so the flash ring matches the actual damage radius.
+    pub fn nova_flash_radius(&self) -> f32 {
+        self.nova_flash_radius
+    }
+
     fn apply_nova(&mut self, damage: f32, radius: f32, push: f32) {
         let player = self.player;
         let mut hits: Vec<usize> = Vec::new();
@@ -802,6 +810,7 @@ impl Sim {
             e.pos = e.pos + away;
         }
         self.nova_flash = 1.0;
+        self.nova_flash_radius = radius;
     }
 
     fn fire_weapons(&mut self, dt: f32) {
@@ -2157,6 +2166,7 @@ mod tests {
         sim.fire_weapons(1.0 / 60.0);
         assert!(sim.weapons[0].cooldown <= 0.08);
         assert_eq!(sim.nova_flash, 0.0);
+        assert_eq!(sim.nova_flash_radius(), 0.0);
         // A foe at 185px is inside the attuned radius (194) but
         // outside a drafted level-1 nova (172): the pulse lands.
         sim.spawn_enemy(Vec2::new(185.0, 0.0), EnemyKind::Brute, 100.0, false);
@@ -2165,6 +2175,7 @@ mod tests {
         sim.rebuild_grid();
         sim.fire_weapons(1.0 / 60.0);
         assert!(sim.enemies[0].hp < hp0, "attuned nova did not reach 185px");
+        assert_eq!(sim.nova_flash_radius(), ATTUNED_NOVA_RADIUS);
         assert!((sim.weapons[0].cooldown - ATTUNED_NOVA_PERIOD).abs() < 0.01);
         // A drafted nova keeps the metronome: it fires empty and
         // goes on full cooldown.
@@ -2175,6 +2186,15 @@ mod tests {
         sim.rebuild_grid();
         sim.fire_weapons(1.0 / 60.0);
         assert!((sim.weapons[0].cooldown - 2.22).abs() < 0.01);
+        assert_eq!(sim.nova_flash_radius(), 172.0);
+        // At level 8 (Nova Chain), pulse one uses the full 326px radius
+        // and the delayed chain pulse uses 85% of it.
+        sim.weapons[0].level = MAX_WEAPON_LEVEL;
+        sim.weapons[0].cooldown = 0.0;
+        sim.fire_weapons(1.0 / 60.0);
+        assert_eq!(sim.nova_flash_radius(), 326.0);
+        sim.fire_weapons(NOVA_CHAIN_DELAY);
+        assert!((sim.nova_flash_radius() - 326.0 * NOVA_CHAIN_RADIUS).abs() < 1e-3);
     }
 
     #[test]

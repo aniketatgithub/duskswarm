@@ -378,7 +378,7 @@ async fn main() {
             draw_circle_lines(
                 sx,
                 sy,
-                170.0 * (1.15 - sim.nova_flash * 0.4),
+                sim.nova_flash_radius() * (1.15 - sim.nova_flash * 0.4),
                 3.0,
                 Color::from_rgba(251, 191, 36, 200),
             );
