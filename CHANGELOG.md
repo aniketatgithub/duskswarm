@@ -1,24 +1,5 @@
 # Changelog
 
-## 0.11.0 - 2026-12-17
-- Truthful weapon rendering (closes #10, #8): the Nova Pulse flash
-  ring was hardcoded at 170px while the shockwave damages at
-  172px (level 1) to 326px (level 8), 194px for Bulwark's attuned
-  start and 85% of full for the Nova Chain second pulse. The sim
-  now records the most recent pulse radius
-  (`Sim::nova_flash_radius`, set in `apply_nova` so chain pulses
-  overwrite it) and both the client and the headless GIF renderer
-  draw the ring at that radius, fading in place instead of
-  expanding past the real reach.
-- The GIF renderer now draws Grave Arc lightning (jagged fading
-  segments, endpoint-hash midpoint offsets like the client) and
-  the demo loadout equips Grave Arc level 3, so the README demo
-  shows all four weapons. Regenerated demo.gif: arc segments
-  visible in 58 of 150 frames.
-- Sim behaviour unchanged: audit seed 7 identical (died 583s,
-  level 25, 6,545 kills). 35 tests (1 new pinning the flash
-  radius at level 1, level 8, chain pulse and attuned start).
-
 ## 0.10.0 - 2026-12-17
 - Scout/Bulwark opening fix (closes #9): attuned starting weapons.
   Diagnosis from the v0.9.0 audit: Orbit Blades and Nova Pulse

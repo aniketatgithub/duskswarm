@@ -470,11 +470,6 @@ pub struct Sim {
     pub spawn_timer: f32,
     pub orbit_angle: f32,
     pub nova_flash: f32,
-    /// Radius of the most recent Nova Pulse shockwave (0 before the
-    /// first), so renderers draw the ring the sim actually damages
-    /// with: 172px at level 1, 326px at level 8, 194px attuned,
-    /// 85% of full for a Nova Chain second pulse.
-    pub nova_flash_radius: f32,
     rng: Rng,
     next_id: u64,
     pub pending_levels: u32,
@@ -549,7 +544,6 @@ impl Sim {
             spawn_timer: 0.0,
             orbit_angle: 0.0,
             nova_flash: 0.0,
-            nova_flash_radius: 0.0,
             rng: Rng::new(seed),
             next_id: 1,
             pending_levels: 0,
@@ -808,7 +802,6 @@ impl Sim {
             e.pos = e.pos + away;
         }
         self.nova_flash = 1.0;
-        self.nova_flash_radius = radius;
     }
 
     fn fire_weapons(&mut self, dt: f32) {
@@ -1998,40 +1991,6 @@ mod tests {
         sim.rebuild_grid();
         sim.fire_weapons(1.0 / 60.0);
         assert!(sim.pending_novas.is_empty());
-    }
-
-    #[test]
-    fn nova_flash_radius_matches_the_damaging_shockwave() {
-        // Level 1 drafted nova: 150 + 22 = 172px.
-        let mut sim = Sim::new(7);
-        sim.weapons.clear();
-        sim.apply_upgrade(Upgrade::Weapon(WeaponKind::NovaPulse));
-        assert_eq!(sim.nova_flash_radius, 0.0);
-        sim.weapons[0].cooldown = 0.0;
-        sim.rebuild_grid();
-        sim.fire_weapons(1.0 / 60.0);
-        assert_eq!(sim.nova_flash_radius, 172.0);
-        // Level 8: 150 + 22*8 = 326px.
-        sim.weapons[0].level = 8;
-        sim.weapons[0].cooldown = 0.0;
-        sim.rebuild_grid();
-        sim.fire_weapons(1.0 / 60.0);
-        assert_eq!(sim.nova_flash_radius, 326.0);
-        // The Nova Chain second pulse 0.45s later overwrites it with
-        // 85% of the level-8 radius.
-        for _ in 0..40 {
-            sim.rebuild_grid();
-            sim.fire_weapons(1.0 / 60.0);
-        }
-        assert!((sim.nova_flash_radius - 326.0 * NOVA_CHAIN_RADIUS).abs() < 0.01);
-        // Attuned Bulwark start: 194px floor, and it holds charge
-        // with no foe in range, so spawn one inside the ring.
-        let mut sim = Sim::with_character(7, &Meta::default(), Character::CinderBulwark);
-        sim.spawn_enemy(Vec2::new(150.0, 0.0), EnemyKind::Husk, 1.0, false);
-        sim.weapons[0].cooldown = 0.0;
-        sim.rebuild_grid();
-        sim.fire_weapons(1.0 / 60.0);
-        assert_eq!(sim.nova_flash_radius, ATTUNED_NOVA_RADIUS);
     }
 
     #[test]
