@@ -1,6 +1,6 @@
 [package]
 name = "duskswarm"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "A bullet-heaven survival game in Rust. Survive the dusk, outgrow the swarm."
