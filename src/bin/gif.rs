@@ -1,6 +1,6 @@
 //! Headless demo renderer: drives the sim with a kiting bot and writes PPM
 //! frames. Convert to GIF with: python3 docs/make_gif.py
-use duskswarm::{EnemyKind, Event, Input, Sim, Upgrade, Vec2, WeaponKind};
+use duskswarm::{Chest, Enemy, EnemyKind, Event, Input, Sim, Upgrade, Vec2, WeaponKind};
 use std::io::Write;
 
 const W: usize = 640;
@@ -40,6 +40,34 @@ impl Canvas {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 self.px[y * W + x] = color;
+            }
+        }
+    }
+    fn rect_wh(&mut self, cx: f32, cy: f32, half_w: f32, half_h: f32, color: [u8; 3]) {
+        let x0 = (cx - half_w).max(0.0) as usize;
+        let x1 = ((cx + half_w) as usize).min(W - 1);
+        let y0 = (cy - half_h).max(0.0) as usize;
+        let y1 = ((cy + half_h) as usize).min(H - 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                self.px[y * W + x] = color;
+            }
+        }
+    }
+    /// Upward triangle centred at (cx, cy), half-width and half-height r.
+    fn triangle(&mut self, cx: f32, cy: f32, r: f32, color: [u8; 3]) {
+        let x0 = (cx - r).max(0.0) as usize;
+        let x1 = ((cx + r) as usize).min(W - 1);
+        let y0 = (cy - r).max(0.0) as usize;
+        let y1 = ((cy + r) as usize).min(H - 1);
+        for y in y0..=y1 {
+            // Half-width grows linearly from the apex to the base.
+            let t = (y as f32 - (cy - r)) / (2.0 * r);
+            let half = r * t.clamp(0.0, 1.0);
+            for x in x0..=x1 {
+                if (x as f32 - cx).abs() <= half {
+                    self.px[y * W + x] = color;
+                }
             }
         }
     }
@@ -108,6 +136,108 @@ impl Canvas {
     }
 }
 
+const GOLD: [u8; 3] = [255, 215, 0];
+const ROSE: [u8; 3] = [244, 63, 94];
+
+/// Reward chest, mirroring the client: brown box, lighter lid, gold
+/// strap and gold ring, bobbing gently. Boss chests are bigger.
+fn draw_chest(canvas: &mut Canvas, chest: &Chest, sx: f32, sy: f32, bob: f32) {
+    // Client widths are 34 (boss) / 24 (elite) world px; the GIF
+    // camera scales world to screen by 0.62.
+    let w = if chest.from_boss { 34.0 } else { 24.0 } * 0.62;
+    let top = sy - w / 2.0 + bob;
+    let body_h = w * 0.78;
+    canvas.ring(sx, sy + bob, w * 0.85, GOLD);
+    canvas.rect_wh(
+        sx,
+        top + body_h / 2.0,
+        w / 2.0 + 1.5,
+        body_h / 2.0 + 1.5,
+        [10, 8, 20],
+    );
+    canvas.rect_wh(sx, top + body_h / 2.0, w / 2.0, body_h / 2.0, [120, 72, 20]);
+    canvas.rect_wh(sx, top + w * 0.15, w / 2.0, w * 0.15, [180, 110, 30]);
+    canvas.rect_wh(sx, top + body_h / 2.0, 1.9, body_h / 2.0, GOLD);
+}
+
+fn draw_enemy(canvas: &mut Canvas, e: &Enemy, sx: f32, sy: f32) {
+    let color = if e.flash > 0.4 {
+        [255, 214, 214]
+    } else {
+        match e.kind {
+            EnemyKind::Husk => [167, 139, 250],
+            EnemyKind::Skitter => [244, 114, 182],
+            EnemyKind::Brute => [220, 38, 38],
+            EnemyKind::Wraith => [96, 165, 250],
+        }
+    };
+    let r = (e.radius * 0.62).max(3.0);
+    let dark = [10, 8, 20];
+    match e.kind {
+        EnemyKind::Husk => {
+            canvas.circle(sx, sy, r + 1.5, dark);
+            canvas.circle(sx, sy, r, color);
+        }
+        EnemyKind::Skitter => {
+            canvas.diamond(sx, sy, r + 2.5, dark);
+            canvas.diamond(sx, sy, r + 1.0, color);
+        }
+        EnemyKind::Brute => {
+            canvas.rect(sx, sy, r + 1.5, dark);
+            canvas.rect(sx, sy, r, color);
+            // Horns, as in the client; the boss wears much bigger ones.
+            let horn = if e.boss { (r * 0.30).max(9.0) } else { 5.0 };
+            canvas.triangle(sx - r * 0.72, sy - r - horn * 0.4, horn + 2.0, dark);
+            canvas.triangle(sx + r * 0.72, sy - r - horn * 0.4, horn + 2.0, dark);
+            canvas.triangle(sx - r * 0.72, sy - r - horn * 0.4, horn, color);
+            canvas.triangle(sx + r * 0.72, sy - r - horn * 0.4, horn, color);
+        }
+        EnemyKind::Wraith => {
+            canvas.diamond(sx, sy, r + 3.0, dark);
+            canvas.diamond(sx, sy, r + 1.5, color);
+        }
+    }
+    if e.flash <= 0.4 && r > 5.0 {
+        // Eyes scale with the body so the boss has a face, not two
+        // pinpricks lost on a huge red square.
+        let eye_dx = if e.boss { r * 0.30 } else { 3.0 };
+        let eye_r = if e.boss { r * 0.10 } else { 1.6 };
+        canvas.circle(sx - eye_dx, sy - r * 0.12, eye_r, [255, 214, 214]);
+        canvas.circle(sx + eye_dx, sy - r * 0.12, eye_r, [255, 214, 214]);
+        if e.boss {
+            canvas.circle(sx - eye_dx, sy - r * 0.12, eye_r * 0.45, dark);
+            canvas.circle(sx + eye_dx, sy - r * 0.12, eye_r * 0.45, dark);
+            // Angled brows slanting down toward the middle.
+            canvas.line(
+                sx - eye_dx - eye_r * 1.6,
+                sy - r * 0.12 - eye_r * 2.2,
+                sx - eye_dx + eye_r * 1.2,
+                sy - r * 0.12 - eye_r * 1.2,
+                3.0,
+                dark,
+                1.0,
+            );
+            canvas.line(
+                sx + eye_dx + eye_r * 1.6,
+                sy - r * 0.12 - eye_r * 2.2,
+                sx + eye_dx - eye_r * 1.2,
+                sy - r * 0.12 - eye_r * 1.2,
+                3.0,
+                dark,
+                1.0,
+            );
+        }
+    }
+    if e.elite {
+        canvas.ring(sx, sy, r + 5.0, GOLD);
+    }
+    if e.boss {
+        // The client's boss cue: a rose ring outside the elite ring.
+        canvas.ring(sx, sy, r + 9.0, ROSE);
+        canvas.ring(sx, sy, r + 11.5, ROSE);
+    }
+}
+
 fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| "frames".into());
     std::fs::create_dir_all(&out).unwrap();
@@ -131,6 +261,23 @@ fn main() {
         sim.spawn_enemy(Vec2::new(a.cos() * r, a.sin() * r), kind, 3.0, i % 400 == 0);
     }
     sim.time = 240.0;
+    // Seed a boss and two chests on camera so the demo shows them;
+    // left to the schedule the first boss arrives at 300s, long
+    // after this 5-second clip ends. The boss chases the bot, so it
+    // stays in frame; the chests sit near the start so early frames
+    // contain both sizes before the bot kites away.
+    sim.boss_wave = 1;
+    sim.spawn_boss(Vec2::new(330.0, -150.0));
+    sim.chests.push(Chest {
+        pos: Vec2::new(95.0, -160.0),
+        rewards: 1,
+        from_boss: false,
+    });
+    sim.chests.push(Chest {
+        pos: Vec2::new(-130.0, -110.0),
+        rewards: 3,
+        from_boss: true,
+    });
 
     let mut arcs: Vec<(Vec2, Vec2, f32)> = Vec::new();
     let frames = 150;
@@ -222,48 +369,31 @@ fn main() {
                 [251, 191, 36],
             );
         }
-        for e in &sim.enemies {
-            let (sx, sy) = to_screen(e.pos);
-            if sx < -30.0 || sx > W as f32 + 30.0 || sy < -30.0 || sy > H as f32 + 30.0 {
+        // Two passes so the boss is drawn on top of the swarm
+        // instead of being buried under later-spawned enemies.
+        // Culling margin is wider than before: the boss is ~84px
+        // across on screen and would pop out at the old 30px edge.
+        for pass in 0..2 {
+            for e in &sim.enemies {
+                if e.boss != (pass == 1) {
+                    continue;
+                }
+                let (sx, sy) = to_screen(e.pos);
+                if sx < -70.0 || sx > W as f32 + 70.0 || sy < -70.0 || sy > H as f32 + 70.0 {
+                    continue;
+                }
+                draw_enemy(&mut canvas, e, sx, sy);
+            }
+        }
+        // Chests after the swarm so the gold box is not buried
+        // under converging enemies at demo scale.
+        let bob = (frame as f32 / 30.0 * 3.0).sin() * 1.2;
+        for c in &sim.chests {
+            let (sx, sy) = to_screen(c.pos);
+            if sx < -40.0 || sx > W as f32 + 40.0 || sy < -40.0 || sy > H as f32 + 40.0 {
                 continue;
             }
-            let color = if e.flash > 0.4 {
-                [255, 214, 214]
-            } else {
-                match e.kind {
-                    EnemyKind::Husk => [167, 139, 250],
-                    EnemyKind::Skitter => [244, 114, 182],
-                    EnemyKind::Brute => [220, 38, 38],
-                    EnemyKind::Wraith => [96, 165, 250],
-                }
-            };
-            let r = (e.radius * 0.62).max(3.0);
-            let dark = [10, 8, 20];
-            match e.kind {
-                EnemyKind::Husk => {
-                    canvas.circle(sx, sy, r + 1.5, dark);
-                    canvas.circle(sx, sy, r, color);
-                }
-                EnemyKind::Skitter => {
-                    canvas.diamond(sx, sy, r + 2.5, dark);
-                    canvas.diamond(sx, sy, r + 1.0, color);
-                }
-                EnemyKind::Brute => {
-                    canvas.rect(sx, sy, r + 1.5, dark);
-                    canvas.rect(sx, sy, r, color);
-                }
-                EnemyKind::Wraith => {
-                    canvas.diamond(sx, sy, r + 3.0, dark);
-                    canvas.diamond(sx, sy, r + 1.5, color);
-                }
-            }
-            if e.flash <= 0.4 && r > 5.0 {
-                canvas.circle(sx - 3.0, sy - 2.0, 1.6, [255, 214, 214]);
-                canvas.circle(sx + 3.0, sy - 2.0, 1.6, [255, 214, 214]);
-            }
-            if e.elite {
-                canvas.ring(sx, sy, r + 5.0, [255, 215, 0]);
-            }
+            draw_chest(&mut canvas, c, sx, sy, bob);
         }
         for p in &sim.projectiles {
             let (sx, sy) = to_screen(p.pos);
@@ -305,12 +435,35 @@ fn main() {
         canvas.circle(sx + sim.facing * 1.5, sy - 5.0, 5.0, [255, 237, 213]);
         canvas.circle(sx, sy + 4.0, 2.8, [253, 224, 71]);
 
+        // Boss health bar along the bottom, as in the client
+        // (56% of screen width, rose fill on dark maroon).
+        if let Some(boss) = sim.enemies.iter().find(|e| e.boss) {
+            let bw = W as f32 * 0.56;
+            let bx = W as f32 / 2.0;
+            let by = H as f32 - 16.0;
+            canvas.rect_wh(bx, by, bw / 2.0 + 2.0, 5.5, [10, 8, 20]);
+            canvas.rect_wh(bx, by, bw / 2.0, 3.5, [60, 20, 30]);
+            let frac = (boss.hp / boss.max_hp).clamp(0.0, 1.0);
+            if frac > 0.0 {
+                canvas.rect_wh(
+                    bx - bw / 2.0 + bw * frac / 2.0,
+                    by,
+                    bw * frac / 2.0,
+                    3.5,
+                    ROSE,
+                );
+            }
+        }
+
         canvas.write_ppm(&format!("{out}/frame_{frame:03}.ppm"));
     }
     println!(
-        "wrote {frames} frames to {out}; final enemies={} kills={} level={}",
+        "wrote {frames} frames to {out}; final enemies={} kills={} level={} chests_left={} chests_opened={} boss_alive={}",
         sim.enemies.len(),
         sim.kills,
-        sim.level
+        sim.level,
+        sim.chests.len(),
+        sim.chests_opened,
+        sim.enemies.iter().any(|e| e.boss)
     );
 }

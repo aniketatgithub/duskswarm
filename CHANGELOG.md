@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0 - 2026-12-17
+- Chests and the boss in the demo GIF (closes #13): the headless
+  GIF renderer now draws `sim.chests` as the client does (brown
+  box, lighter lid, gold strap and ring, gentle bob; boss chests
+  34px vs elite 24px) and ports the client's boss cues: rose ring
+  outside the gold elite ring, bottom health bar at 56% of screen
+  width, brute horns (much bigger on the boss), and a scaled face
+  with angled brows instead of two pinprick eyes. The boss is
+  drawn on top of the swarm and culling widened so its ~84px body
+  does not pop at the screen edge. The demo scene seeds a wave-1
+  boss and one chest of each size on camera (the schedule's first
+  boss arrives at 300s, after the 5-second clip ends); chests are
+  drawn after the swarm so the gold box is not buried at demo
+  scale. Regenerated demo.gif: chest colours in 80 of 150 frames,
+  boss rose in all 150. Sim core unchanged. 34 tests.
+
 ## 0.11.0 - 2026-12-17
 - Truthful weapon rendering, both halves contributed by
   JayDev-27. Nova Pulse flash ring matches the damaging radius

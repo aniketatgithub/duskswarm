@@ -1,6 +1,6 @@
 # Duskswarm notes
 
-Repo: https://github.com/aniketatgithub/duskswarm (v0.11.0, Dec 17 2026)
+Repo: https://github.com/aniketatgithub/duskswarm (v0.12.0, Dec 17 2026)
 Local: ~/workspace/games/duskswarm. Rust toolchain: ~/workspace/.cargo-dusk/bin/cargo
 (RUSTUP_HOME=~/workspace/.rustup-dusk CARGO_HOME=~/workspace/.cargo-dusk, CARGO_BUILD_JOBS=2)
 
@@ -97,3 +97,18 @@ duplicate maintainer commit (3914813) was reverted (f7431f9)
 so contributor PRs landed instead. demo.gif regenerated from
 merged code, arc in 66/150 frames. 34 tests. Open: #1 audio,
 #3 TOML. Next: WASM/itch or audio (#1), check PRs first.
+
+## v0.12.0 chests + boss in demo GIF (2026-12-17, closes #13)
+gif.rs only, sim core untouched. draw_chest mirrors client (brown
+[120,72,20], lid [180,110,30], gold strap/ring, bob; 34 boss vs
+24 elite world px x0.62), drawn after swarm so not buried.
+draw_enemy extracted; boss pass on top, culling margin 30->70.
+Boss cues ported from client: rose [244,63,94] double ring outside
+gold elite ring, bottom HP bar 56% width, brute horns (boss
+r*0.30, dark-backed), scaled eyes/pupils/angled brows. Scene seeds
+wave-1 boss at (330,-150) + elite chest (95,-160) + boss chest
+(-130,-110) ahead of bot path; neither opened, boss alive at end.
+Pixel check on PPM frames: chest body+lid colours in 80/150
+frames (0-79), rose in 150/150; visually verified frames 10/40.
+34 tests. Open: #1 audio, #3 TOML. Next: WASM/itch or audio (#1),
+check PRs first.
