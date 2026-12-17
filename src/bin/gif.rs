@@ -1,6 +1,6 @@
 //! Headless demo renderer: drives the sim with a kiting bot and writes PPM
 //! frames. Convert to GIF with: python3 docs/make_gif.py
-use duskswarm::{EnemyKind, Input, Sim, Upgrade, Vec2, WeaponKind};
+use duskswarm::{EnemyKind, Event, Input, Sim, Upgrade, Vec2, WeaponKind};
 use std::io::Write;
 
 const W: usize = 640;
@@ -62,6 +62,44 @@ impl Canvas {
             self.circle(cx + a.cos() * r, cy + a.sin() * r, 2.0, color);
         }
     }
+    fn blend(&mut self, cx: f32, cy: f32, r: f32, color: [u8; 3], alpha: f32) {
+        let r2 = r * r;
+        let x0 = (cx - r).max(0.0) as usize;
+        let x1 = ((cx + r) as usize).min(W - 1);
+        let y0 = (cy - r).max(0.0) as usize;
+        let y1 = ((cy + r) as usize).min(H - 1);
+        let a = alpha.clamp(0.0, 1.0);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dx = x as f32 - cx;
+                let dy = y as f32 - cy;
+                if dx * dx + dy * dy <= r2 {
+                    let p = &mut self.px[y * W + x];
+                    p[0] = (p[0] as f32 * (1.0 - a) + color[0] as f32 * a) as u8;
+                    p[1] = (p[1] as f32 * (1.0 - a) + color[1] as f32 * a) as u8;
+                    p[2] = (p[2] as f32 * (1.0 - a) + color[2] as f32 * a) as u8;
+                }
+            }
+        }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        thickness: f32,
+        color: [u8; 3],
+        alpha: f32,
+    ) {
+        let steps = ((x1 - x0).hypot(y1 - y0).ceil() as usize).max(1);
+        let r = thickness * 0.5;
+        for s in 0..=steps {
+            let t = s as f32 / steps as f32;
+            self.blend(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, color, alpha);
+        }
+    }
     fn write_ppm(&self, path: &str) {
         let mut f = std::fs::File::create(path).unwrap();
         writeln!(f, "P6\n{W} {H}\n255").unwrap();
@@ -76,6 +114,7 @@ fn main() {
     let mut sim = Sim::new(99);
     sim.apply_upgrade(Upgrade::Weapon(WeaponKind::OrbitBlades));
     sim.apply_upgrade(Upgrade::Weapon(WeaponKind::NovaPulse));
+    sim.apply_upgrade(Upgrade::Weapon(WeaponKind::GraveArc));
     for _ in 0..4 {
         sim.apply_upgrade(Upgrade::Weapon(WeaponKind::EmberDarts));
     }
@@ -93,6 +132,7 @@ fn main() {
     }
     sim.time = 240.0;
 
+    let mut arcs: Vec<(Vec2, Vec2, f32)> = Vec::new();
     let frames = 150;
     for frame in 0..frames {
         // Kiting bot: run away from the local enemy centroid, with a swirl.
@@ -112,7 +152,17 @@ fn main() {
         let swirl = Vec2::new(-away.y, away.x) * 0.65;
         let input = Input { dir: away + swirl };
         for _ in 0..2 {
-            sim.step(input, 1.0 / 60.0);
+            let dt = 1.0 / 60.0;
+            sim.step(input, dt);
+            for ev in sim.events.drain(..) {
+                if let Event::Arc { from, to } = ev {
+                    arcs.push((from, to, 0.18));
+                }
+            }
+            for a in arcs.iter_mut() {
+                a.2 -= dt;
+            }
+            arcs.retain(|a| a.2 > 0.0);
             if !sim.pending_choices.is_empty() {
                 let c = sim.pending_choices[0];
                 sim.apply_upgrade(c);
@@ -218,6 +268,27 @@ fn main() {
         for p in &sim.projectiles {
             let (sx, sy) = to_screen(p.pos);
             canvas.circle(sx, sy, 3.5, [253, 224, 71]);
+        }
+        // Grave Arc lightning: jagged segments fading over 0.18s with deterministic
+        // endpoint-hash offsets so bolts do not jitter between frames.
+        for (from, to, life) in &arcs {
+            let alpha = (*life / 0.18).clamp(0.0, 1.0);
+            let mut prev = to_screen(*from);
+            for seg in 1..=4 {
+                let t = seg as f32 / 4.0;
+                let mut p = *from + (*to - *from) * t;
+                if seg < 4 {
+                    let h = ((from.x * 12.9898 + to.y * 78.233 + seg as f32 * 37.719).sin()
+                        * 43758.547)
+                        .fract();
+                    let perp = Vec2::new(-(to.y - from.y), to.x - from.x).norm();
+                    p = p + perp * (h - 0.5) * 34.0;
+                }
+                let cur = to_screen(p);
+                canvas.line(prev.0, prev.1, cur.0, cur.1, 2.2, [165, 243, 252], alpha);
+                canvas.line(prev.0, prev.1, cur.0, cur.1, 1.0, [255, 255, 255], alpha);
+                prev = cur;
+            }
         }
         // Orbit blades
         let (blades, ring_radius) = sim.orbit_blades();
